@@ -7,6 +7,7 @@ use App\Http\Resources\MediaResource;
 use App\Http\Resources\UserResource;
 use App\Models\Media;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 
 class UserController extends Controller
 {
@@ -52,9 +53,18 @@ class UserController extends Controller
             ], 409);
         }
 
-        $user->media()->attach($mediaId, [
-            'status' => $request->validated('status', 'plan_to_watch'),
-        ]);
+        try {
+            $user->media()->attach($mediaId, [
+                'status' => $request->validated('status', 'plan_to_watch'),
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            // Lapis kedua: dua request bersamaan bisa sama-sama lolos cek exists() di atas.
+            // Constraint unique(media_id, user_id) di database tetap menolak salah satunya,
+            // dan kita ubah error-nya menjadi 409, bukan 500.
+            return response()->json([
+                'message' => 'Media sudah ada di koleksi pengguna ini',
+            ], 409);
+        }
 
         return (new UserResource($user->load('media')->loadCount('media')))
             ->additional(['message' => 'Media berhasil ditambahkan ke koleksi'])
